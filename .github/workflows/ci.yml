@@ -1,0 +1,49 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.24"
+      - name: Format
+        run: test -z "$(gofmt -l .)" || (gofmt -l . && exit 1)
+      - name: Vet
+        run: go vet ./...
+      - name: Tests with race detector (run 3 times to catch flaky timing bugs)
+        run: go test ./... -race -count=3
+      - name: Benchmarks
+        run: go test ./kv/ -run '^$' -bench . -benchtime 2s | tee -a "$GITHUB_STEP_SUMMARY"
+
+  chaos:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.24"
+      - name: Kill the leader during 200 writes
+        run: |
+          ./scripts/local-cluster.sh up
+          MODE=local ./scripts/chaos.sh | tee -a "$GITHUB_STEP_SUMMARY"
+          ./scripts/local-cluster.sh down
+
+  docker:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build and run the 3-node cluster
+        run: |
+          docker compose up -d --build
+          ./scripts/chaos.sh
+          docker compose down -v
