@@ -25,11 +25,11 @@ others elect a new one in under a second, without losing an acknowledged write.
 ## See it work
 
 Every node serves a live dashboard (`http://localhost:8001`). Left: a healthy cluster with `n1` leading.
-Right: `n1` was killed; `n2` won the election for term 2 within a second, and every key is still there.
+Right: n1 was killed; n3 won the election for term 4 in the same second, and the data is still there.
 
 | Healthy | Leader killed |
 |---|---|
-| ![Dashboard with n1 as leader](docs/images/dashboard.png) | ![n1 down, n2 elected leader](docs/images/dashboard-leader-killed.png) |
+| ![Dashboard with n1 as leader](docs/images/dashboard.png) | ![n1 down, n3 elected leader](docs/images/dashboard-leader-killed.png) |
 
 ## Results
 
