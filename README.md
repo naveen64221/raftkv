@@ -22,6 +22,15 @@ others elect a new one in under a second, without losing an acknowledged write.
                       └─────────────────────────────────────────────────┘
 ```
 
+## See it work
+
+Every node serves a live dashboard (`http://localhost:8001`). Left: a healthy cluster with `n1` leading.
+Right: `n1` was killed; `n2` won the election for term 2 within a second, and every key is still there.
+
+| Healthy | Leader killed |
+|---|---|
+| ![Dashboard with n1 as leader](docs/images/dashboard.png) | ![n1 down, n2 elected leader](docs/images/dashboard-leader-killed.png) |
+
 ## Results
 
 | Test | Result |
@@ -78,6 +87,7 @@ docker compose up -d --build
 curl -X PUT --data 'Dayton' localhost:8001/kv/city      # write through any node
 curl localhost:8003/kv/city                             # read from another node
 curl localhost:8002/status                              # role, term, leader, commit index
+# open http://localhost:8001 for the live dashboard
 ./scripts/chaos.sh                                      # kill the leader during 200 writes
 docker compose down -v
 ```
@@ -93,6 +103,8 @@ then `./scripts/local-cluster.sh down`.
 | `GET /kv/{key}` | `200 {"key","value"}` or `404` |
 | `DELETE /kv/{key}` | `204` |
 | `GET /status` | node role, term, leader, commit index, key count |
+| `GET /cluster` | every node's status plus the data (used by the dashboard) |
+| `GET /` | live dashboard |
 
 ## Lessons learned
 

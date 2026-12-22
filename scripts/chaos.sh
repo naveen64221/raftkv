@@ -15,7 +15,7 @@ kill_node() {
   if [ "$MODE" = docker ]; then docker compose kill "$1" >/dev/null; else kill "$(cat ".pids/$1")"; fi
 }
 start_node() {
-  if [ "$MODE" = docker ]; then docker compose start "$1" >/dev/null; else bash scripts/local-cluster.sh start "$1"; fi
+  if [ "$MODE" = docker ]; then docker compose start "$1" >/dev/null; else ./scripts/local-cluster.sh start "$1"; fi
 }
 
 leader() {

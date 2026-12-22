@@ -1,0 +1,155 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>RaftKV cluster</title>
+<style>
+  :root { --bg:#0e141b; --panel:#151f29; --line:#263646; --text:#e7edf3; --muted:#8a9db0;
+          --leader:#e6b450; --follower:#5aa9e6; --cand:#c792ea; --down:#f07178; --ok:#7fd88f; }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--bg); color:var(--text); font:15px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif; }
+  header { padding:20px 32px; border-bottom:1px solid var(--line); display:flex; gap:14px; align-items:baseline; flex-wrap:wrap; }
+  h1 { margin:0; font-size:20px; }
+  header span { color:var(--muted); font-size:14px; }
+  main { padding:22px 32px 36px; display:grid; gap:20px; }
+  .nodes { display:grid; grid-template-columns:repeat(auto-fit,minmax(220px,1fr)); gap:16px; }
+  .node { background:var(--panel); border:2px solid var(--line); border-radius:12px; padding:16px 18px; transition:border-color .3s; }
+  .node.leader { border-color:var(--leader); box-shadow:0 0 0 3px rgba(230,180,80,.12); }
+  .node.down { border-color:var(--down); opacity:.75; }
+  .node h2 { margin:0 0 6px; font-size:22px; display:flex; justify-content:space-between; align-items:center; }
+  .badge { font-size:12px; font-weight:700; letter-spacing:.6px; text-transform:uppercase; padding:3px 10px; border-radius:20px; color:#0e141b; }
+  .badge.leader { background:var(--leader); } .badge.follower { background:var(--follower); }
+  .badge.candidate { background:var(--cand); } .badge.down { background:var(--down); }
+  .stat { display:flex; justify-content:space-between; color:var(--muted); font-size:14px; border-top:1px solid var(--line); padding:5px 0; }
+  .stat b { color:var(--text); font-variant-numeric:tabular-nums; }
+  section { background:var(--panel); border:1px solid var(--line); border-radius:12px; padding:16px 18px; }
+  h3 { margin:0 0 12px; font-size:13px; text-transform:uppercase; letter-spacing:.8px; color:var(--muted); }
+  .row { display:flex; gap:8px; flex-wrap:wrap; }
+  input { background:#0b1016; color:var(--text); border:1px solid var(--line); border-radius:7px; padding:9px 11px; font:inherit; min-width:0; flex:1 1 160px; }
+  button { background:var(--leader); color:#0e141b; border:0; border-radius:7px; padding:9px 16px; font-weight:700; cursor:pointer; }
+  button.ghost { background:transparent; color:var(--text); border:1px solid var(--line); font-weight:500; }
+  .two { display:grid; grid-template-columns:1fr 1fr; gap:20px; }
+  @media (max-width:800px) { .two { grid-template-columns:1fr; } }
+  table { width:100%; border-collapse:collapse; font-size:14px; }
+  td, th { text-align:left; padding:6px 8px; border-top:1px solid var(--line); }
+  th { color:var(--muted); font-weight:500; }
+  td { font-family:ui-monospace,Consolas,monospace; word-break:break-all; }
+  #log { font:12.5px/1.6 ui-monospace,Consolas,monospace; max-height:220px; overflow:auto; color:var(--muted); }
+  #log .ev { color:var(--text); } #log .bad { color:var(--down); } #log .good { color:var(--ok); }
+  .hint { color:var(--muted); font-size:13px; margin-top:10px; }
+  code { background:#0b1016; padding:1px 6px; border-radius:5px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>🗄️ RaftKV cluster</h1>
+  <span id="sub">connecting…</span>
+</header>
+<main>
+  <div class="nodes" id="nodes"></div>
+  <div class="two">
+    <section>
+      <h3>Write or read a key</h3>
+      <div class="row">
+        <input id="key" placeholder="key, e.g. flash_sale_enabled">
+        <input id="val" placeholder="value, e.g. true">
+      </div>
+      <div class="row" style="margin-top:10px">
+        <button id="put">Write</button>
+        <button class="ghost" id="get">Read</button>
+        <button class="ghost" id="burst">Write 50 keys</button>
+      </div>
+      <div class="hint" id="result">Any node accepts requests; followers forward them to the leader.</div>
+    </section>
+    <section>
+      <h3>Cluster events</h3>
+      <div id="log"></div>
+      <div class="hint">Try it: in a terminal run <code>docker compose kill n1</code> (or whichever node leads) and watch a new leader take over. Bring it back with <code>docker compose start n1</code>.</div>
+    </section>
+  </div>
+  <section>
+    <h3>Replicated data (<span id="count">0</span> keys)</h3>
+    <table><thead><tr><th>Key</th><th>Value</th></tr></thead><tbody id="data"></tbody></table>
+  </section>
+</main>
+<script>
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+let prev = {};
+
+function log(msg, cls = "ev") {
+  const t = new Date().toLocaleTimeString();
+  $("log").insertAdjacentHTML("afterbegin", `<div class="${cls}">${t} · ${esc(msg)}</div>`);
+}
+
+async function refresh() {
+  let c;
+  try { c = await (await fetch("/cluster", { cache: "no-store" })).json(); }
+  catch { $("sub").textContent = "this node is not answering. Open another node's port (8001, 8002, 8003)"; return; }
+  const leader = c.nodes.find((n) => n.up && n.status.raft.state === "leader");
+  $("sub").textContent = `${c.nodes.filter((n) => n.up).length} of ${c.nodes.length} nodes up · leader: ${leader ? leader.id : "electing…"} · page served by ${c.served_by}`;
+
+  $("nodes").innerHTML = c.nodes.map((n) => {
+    if (!n.up) return `<div class="node down"><h2>${n.id}<span class="badge down">down</span></h2>
+      <div class="stat">status<b>not reachable</b></div><div class="stat">address<b>${esc(n.url)}</b></div></div>`;
+    const s = n.status;
+    const r = s.raft;
+    return `<div class="node ${r.state}"><h2>${n.id}<span class="badge ${r.state}">${r.state}</span></h2>
+      <div class="stat">term<b>${r.term}</b></div>
+      <div class="stat">log entries<b>${r.last_log_index}</b></div>
+      <div class="stat">committed<b>${r.commit_index}</b></div>
+      <div class="stat">keys stored<b>${s.keys}</b></div></div>`;
+  }).join("");
+
+  // Events: compare with the previous poll.
+  for (const n of c.nodes) {
+    const was = prev[n.id];
+    const now = n.up ? n.status.raft : null;
+    if (was !== undefined) {
+      if (was && !now) log(`${n.id} went down`, "bad");
+      if (!was && now) log(`${n.id} is back (${now.state}), catching up`, "good");
+      if (was && now && was.state !== now.state && now.state === "leader") log(`${n.id} elected leader for term ${now.term}`, "good");
+    }
+    prev[n.id] = now;
+  }
+
+  const keys = Object.keys(c.data).sort();
+  $("count").textContent = keys.length;
+  $("data").innerHTML = keys.slice(0, 100).map((k) => `<tr><td>${esc(k)}</td><td>${esc(c.data[k])}</td></tr>`).join("")
+    + (keys.length > 100 ? `<tr><td colspan="2">… ${keys.length - 100} more</td></tr>` : "");
+}
+
+async function kv(method, key, value) {
+  const r = await fetch("/kv/" + encodeURIComponent(key), { method, body: method === "PUT" ? value : undefined });
+  const body = r.status === 204 ? {} : await r.json();
+  return { ok: r.ok, status: r.status, body, node: r.headers.get("X-Raftkv-Node") };
+}
+
+$("put").onclick = async () => {
+  const k = $("key").value.trim(); if (!k) return;
+  const r = await kv("PUT", k, $("val").value);
+  $("result").textContent = r.ok ? `✅ Saved on a majority (committed by leader ${r.node}).` : `❌ ${r.status}: ${r.body.error}`;
+  if (r.ok) log(`wrote ${k} = ${$("val").value}`);
+  refresh();
+};
+$("get").onclick = async () => {
+  const k = $("key").value.trim(); if (!k) return;
+  const r = await kv("GET", k);
+  $("result").textContent = r.ok ? `📖 ${k} = ${r.body.value}` : r.status === 404 ? `${k} does not exist` : `❌ ${r.body.error}`;
+};
+$("burst").onclick = async () => {
+  let ok = 0;
+  const stamp = Date.now() % 100000;
+  for (let i = 1; i <= 50; i++) if ((await kv("PUT", `order-${stamp}-${i}`, `item-${i}`)).ok) ok++;
+  $("result").textContent = `✅ ${ok}/50 writes committed`;
+  log(`burst: ${ok}/50 writes committed`);
+  refresh();
+};
+
+refresh();
+setInterval(refresh, 1000);
+log("dashboard connected");
+</script>
+</body>
+</html>

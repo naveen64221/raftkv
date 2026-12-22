@@ -35,6 +35,11 @@ func (s *Server) Handler() http.Handler {
 		st := s.node.Status()
 		writeJSON(w, http.StatusOK, map[string]any{"raft": st, "keys": len(s.store.Snapshot())})
 	})
+	mux.HandleFunc("GET /{$}", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		_, _ = w.Write(dashboardHTML)
+	})
+	mux.HandleFunc("GET /cluster", s.handleCluster)
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(http.StatusOK) })
 	return mux
 }

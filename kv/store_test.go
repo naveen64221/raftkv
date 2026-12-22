@@ -267,4 +267,12 @@ func TestHTTPCluster(t *testing.T) {
 	if code, _ := request(http.MethodGet, peers["n1"]+"/kv/missing", ""); code != http.StatusNotFound {
 		t.Fatalf("missing key: want 404, got %d", code)
 	}
+	// The dashboard and its cluster view work from any node.
+	if code, body := request(http.MethodGet, peers["n2"]+"/", ""); code != http.StatusOK || !strings.Contains(body, "RaftKV cluster") {
+		t.Fatalf("dashboard: %d", code)
+	}
+	code, body := request(http.MethodGet, peers["n3"]+"/cluster", "")
+	if code != http.StatusOK || strings.Count(body, `"up":true`) != 3 || !strings.Contains(body, "user-2") {
+		t.Fatalf("cluster view: %d %s", code, body)
+	}
 }
