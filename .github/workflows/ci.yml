@@ -34,9 +34,9 @@ jobs:
           go-version: "1.24"
       - name: Kill the leader during 200 writes
         run: |
-          ./scripts/local-cluster.sh up
-          MODE=local ./scripts/chaos.sh | tee -a "$GITHUB_STEP_SUMMARY"
-          ./scripts/local-cluster.sh down
+          bash scripts/local-cluster.sh up
+          MODE=local bash scripts/chaos.sh | tee -a "$GITHUB_STEP_SUMMARY"
+          bash scripts/local-cluster.sh down
 
   docker:
     runs-on: ubuntu-latest
@@ -45,5 +45,5 @@ jobs:
       - name: Build and run the 3-node cluster
         run: |
           docker compose up -d --build
-          ./scripts/chaos.sh
+          bash scripts/chaos.sh
           docker compose down -v
