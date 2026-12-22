@@ -1,0 +1,24 @@
+# A 3-node RaftKV cluster. Any node accepts reads and writes (followers forward to the leader).
+x-peers: &peers "n1=http://n1:8001,n2=http://n2:8002,n3=http://n3:8003"
+
+services:
+  n1:
+    build: .
+    command: ["-id", "n1", "-listen", ":8001", "-data", "/data", "-peers", *peers]
+    ports: ["8001:8001"]
+    volumes: ["n1-data:/data"]
+  n2:
+    build: .
+    command: ["-id", "n2", "-listen", ":8002", "-data", "/data", "-peers", *peers]
+    ports: ["8002:8002"]
+    volumes: ["n2-data:/data"]
+  n3:
+    build: .
+    command: ["-id", "n3", "-listen", ":8003", "-data", "/data", "-peers", *peers]
+    ports: ["8003:8003"]
+    volumes: ["n3-data:/data"]
+
+volumes:
+  n1-data:
+  n2-data:
+  n3-data:
